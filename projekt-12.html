@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>just for fun – BENIGNUS ALBER</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    body {
+      overflow: hidden;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    #game-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 0;
+      display: block;
+    }
+
+    .top-nav {
+      position: relative;
+      z-index: 2;
+    }
+
+    .hud {
+      position: fixed;
+      top: 4.75rem;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 2;
+      display: flex;
+      gap: 2rem;
+      font-size: 0.85rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+      pointer-events: none;
+    }
+
+    .hud strong {
+      color: var(--text);
+      font-size: 1rem;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .controls-hint {
+      position: fixed;
+      bottom: 1.25rem;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 2;
+      font-size: 0.78rem;
+      color: var(--muted);
+      letter-spacing: 0.03em;
+      text-align: center;
+      pointer-events: none;
+      background: rgba(250, 250, 250, 0.85);
+      padding: 0.4rem 0.9rem;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      white-space: nowrap;
+    }
+
+    .overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 3;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 2rem 1.5rem;
+      background: rgba(250, 250, 250, 0.8);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      transition: opacity 0.25s ease;
+    }
+
+    .overlay.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .overlay-title {
+      font-size: clamp(1.2rem, 4vw, 1.8rem);
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      line-height: 1.35;
+      max-width: 520px;
+      margin-bottom: 1.5rem;
+    }
+
+    .controls-list {
+      color: var(--muted);
+      font-size: 0.95rem;
+      line-height: 1.8;
+      margin-bottom: 2rem;
+    }
+
+    .controls-list strong {
+      color: var(--text);
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+
+  <canvas id="game-canvas"></canvas>
+
+  <header class="top-nav">
+    <a href="projekte.html" class="nav-link">← Alle Projekte</a>
+    <a href="about.html" class="nav-link">About</a>
+  </header>
+
+  <div class="hud">
+    <div>Höhe <strong id="height-el">0</strong>m</div>
+    <div>Best <strong id="best-el">0</strong>m</div>
+    <div>Sprünge <strong id="jumps-el">0</strong></div>
+  </div>
+
+  <div class="controls-hint">
+    ← → / A D Richtung (gelockt) · ↑ / W gerade hoch · Leertaste halten &amp; loslassen
+  </div>
+
+  <!-- Minimalistischer Start-Screen mit Disclaimer statt Titel -->
+  <div id="overlay" class="overlay">
+    <h1 id="overlay-title" class="overlay-title">
+      Nur ein kleines Bonus-Experiment zum Spaß 
+    </h1>
+    <p id="overlay-sub" class="controls-list">
+      <strong>← →</strong> oder <strong>A D</strong> für Richtung (bleibt gelockt)<br>
+      <strong>↑</strong> oder <strong>W</strong> für gerade nach oben<br>
+      <strong>Leertaste</strong> (oder Touch) halten &amp; loslassen
+    </p>
+    <button id="start-btn" class="btn btn-primary" type="button">
+      <span>Start</span>
+    </button>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('game-canvas');
+    const ctx = canvas.getContext('2d');
+
+    const heightEl = document.getElementById('height-el');
+    const bestEl = document.getElementById('best-el');
+    const jumpsEl = document.getElementById('jumps-el');
+    const overlay = document.getElementById('overlay');
+    const overlayTitle = document.getElementById('overlay-title');
+    const overlaySub = document.getElementById('overlay-sub');
+    const startBtn = document.getElementById('start-btn');
+
+    let width, height;
+    const WORLD_W = 600;
+    let worldLeft = 0;
+
+    // Physik (max Sprunghöhe normal ≈ 285px, im Sand ≈ 180px)
+    const GRAVITY = 0.58;
+    const MAX_CHARGE = 1.0;
+    const CHARGE_SPEED = 0.024;
+    const MIN_JUMP_Y = 7.5;
+    const MAX_JUMP_Y = 18.2;
+    const JUMP_X = 7.4;
+    const SAND_SINK_SPEED = 0.55;
+
+    const player = {
+      w: 22,
+      h: 22,
+      x: 0,
+      y: 0,
+      vx: 0,
+      vy: 0,
+      onGround: false,
+      onIce: false,
+      inSand: false,
+      charging: false,
+      charge: 0,
+      dir: 1
+    };
+
+    // Lange, komplett spielbare Map (~345m Höhe)
+    // type: 'normal' | 'ice' | 'sand' | 'wall' | 'goal'
+    const platforms = [
+      // --- ZONE 1: Start & Aufwärmen ---
+      { x: 0,   y: 0,     w: 600, h: 40, type: 'normal' },
+      { x: 230, y: -115,  w: 140, h: 14, type: 'normal' },
+      { x: 55,  y: -225,  w: 120, h: 14, type: 'normal' },
+      { x: 425, y: -235,  w: 125, h: 24, type: 'sand' },
+      { x: 200, y: -345,  w: 68,  h: 72, type: 'normal' },
+      { x: 350, y: -455,  w: 155, h: 14, type: 'ice' },
+
+      // --- ZONE 2: Erster Schacht ---
+      { x: 245, y: -740,  w: 18,  h: 230, type: 'wall' },
+      { x: 55,  y: -570,  w: 125, h: 14,  type: 'normal' },
+      { x: 95,  y: -695,  w: 135, h: 14,  type: 'normal' },
+      { x: 263, y: -575,  w: 165, h: 24,  type: 'sand' },
+      { x: 455, y: -670,  w: 105, h: 14,  type: 'normal' },
+      { x: 320, y: -790,  w: 115, h: 14,  type: 'normal' },
+
+      // --- ZONE 3: Eis-Zickzack & Säulen ---
+      { x: 110, y: -910,  w: 120, h: 14,  type: 'ice' },
+      { x: 310, y: -1025, w: 62,  h: 78,  type: 'normal' },
+      { x: 445, y: -1140, w: 115, h: 14,  type: 'ice' },
+      { x: 230, y: -1255, w: 130, h: 14,  type: 'normal' },
+      { x: 50,  y: -1370, w: 115, h: 14,  type: 'normal' },
+
+      // --- ZONE 4: Treibsand-Kammer ---
+      { x: 230, y: -1485, w: 135, h: 24,  type: 'sand' },
+      { x: 430, y: -1580, w: 115, h: 14,  type: 'normal' },
+      { x: 240, y: -1690, w: 125, h: 24,  type: 'sand' },
+      { x: 65,  y: -1785, w: 110, h: 14,  type: 'normal' },
+      { x: 255, y: -1900, w: 70,  h: 82,  type: 'normal' },
+
+      // --- ZONE 5: Zweiter Schacht ---
+      { x: 360, y: -2220, w: 18,  h: 220, type: 'wall' },
+      { x: 125, y: -2025, w: 115, h: 14,  type: 'ice' },
+      { x: 215, y: -2155, w: 130, h: 14,  type: 'normal' },
+      { x: 378, y: -2045, w: 155, h: 24,  type: 'sand' },
+      { x: 455, y: -2145, w: 105, h: 14,  type: 'normal' },
+      { x: 270, y: -2275, w: 120, h: 14,  type: 'normal' },
+
+      // --- ZONE 6: Turm-Spurt ---
+      { x: 85,  y: -2400, w: 110, h: 14,  type: 'ice' },
+      { x: 275, y: -2520, w: 62,  h: 76,  type: 'normal' },
+      { x: 435, y: -2640, w: 110, h: 14,  type: 'normal' },
+      { x: 235, y: -2760, w: 125, h: 24,  type: 'sand' },
+      { x: 65,  y: -2865, w: 110, h: 14,  type: 'ice' },
+
+      // --- ZONE 7: Finale bis zur Spitze ---
+      { x: 240, y: -2985, w: 115, h: 14,  type: 'normal' },
+      { x: 420, y: -3105, w: 100, h: 14,  type: 'normal' },
+      { x: 225, y: -3225, w: 130, h: 22,  type: 'sand' },
+      { x: 210, y: -3345, w: 180, h: 16,  type: 'goal' }
+    ];
+
+    let cameraY = 0;
+    let jumps = 0;
+    let bestHeight = Number(localStorage.getItem('ascent_best_height') || 0);
+    let running = false;
+    let won = false;
+    bestEl.textContent = bestHeight;
+
+    const keys = { left: false, right: false, up: false };
+    let lastDir = 0;
+    let touchDir = 0;
+
+    function getActiveDir() {
+      if (keys.up) return 0;
+      if (keys.left && keys.right) return lastDir;
+      if (keys.left) return -1;
+      if (keys.right) return 1;
+      if (touchDir !== 0) return touchDir;
+      return lastDir;
+    }
+
+    function getMoveDir() {
+      if (keys.left && keys.right) return lastDir;
+      if (keys.left) return -1;
+      if (keys.right) return 1;
+      return 0;
+    }
+
+    function resize() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      width = window.innerWidth;
+      height = window.innerHeight;
+      canvas.width = width * dpr;
+      canvas.height = height * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      worldLeft = (width - WORLD_W) / 2;
+    }
+
+    function resetGame() {
+      player.x = WORLD_W / 2 - player.w / 2;
+      player.y = -player.h;
+      player.vx = 0;
+      player.vy = 0;
+      player.onGround = true;
+      player.onIce = false;
+      player.inSand = false;
+      player.charging = false;
+      player.charge = 0;
+      player.dir = 1;
+      lastDir = 0;
+      touchDir = 0;
+      cameraY = player.y - height * 0.65;
+      jumps = 0;
+      won = false;
+      running = true;
+      jumpsEl.textContent = '0';
+      heightEl.textContent = '0';
+      overlay.classList.add('hidden');
+    }
+
+    function winGame() {
+      won = true;
+      running = false;
+      const h = Math.round(Math.abs(player.y + player.h) / 10);
+      if (h > bestHeight) {
+        bestHeight = h;
+        localStorage.setItem('ascent_best_height', bestHeight);
+        bestEl.textContent = bestHeight;
+      }
+      overlayTitle.textContent = 'Geschafft!';
+      overlaySub.innerHTML = `Spitze erreicht in <strong>${jumps}</strong> Sprüngen.`;
+      startBtn.querySelector('span').textContent = 'Nochmal';
+      overlay.classList.remove('hidden');
+    }
+
+    function startCharge() {
+      if (!running || (!player.onGround && !player.inSand)) return;
+      player.charging = true;
+    }
+
+    function releaseJump() {
+      if (!running || !player.charging) return;
+      player.charging = false;
+
+      if (player.onGround || player.inSand) {
+        const jumpDir = getActiveDir();
+        const sandPenalty = player.inSand ? 0.8 : 1.0;
+        const power = (MIN_JUMP_Y + player.charge * (MAX_JUMP_Y - MIN_JUMP_Y)) * sandPenalty;
+
+        player.vy = -power;
+        player.vx = jumpDir * (JUMP_X * (0.45 + player.charge * 0.65)) * sandPenalty;
+
+        if (jumpDir !== 0) player.dir = jumpDir;
+        player.onGround = false;
+        player.onIce = false;
+        player.inSand = false;
+        jumps += 1;
+        jumpsEl.textContent = jumps;
+      }
+      player.charge = 0;
+      touchDir = 0;
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
+        if (!keys.left) lastDir = -1;
+        keys.left = true;
+        player.dir = -1;
+      }
+      if (e.code === 'ArrowRight' || e.code === 'KeyD') {
+        if (!keys.right) lastDir = 1;
+        keys.right = true;
+        player.dir = 1;
+      }
+      if (e.code === 'ArrowUp' || e.code === 'KeyW') {
+        e.preventDefault();
+        keys.up = true;
+        lastDir = 0;
+      }
+      if (e.code === 'Space') {
+        e.preventDefault();
+        if (!player.charging) startCharge();
+      }
+    });
+
+    window.addEventListener('keyup', (e) => {
+      if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
+        keys.left = false;
+        if (keys.right) lastDir = 1;
+      }
+      if (e.code === 'ArrowRight' || e.code === 'KeyD') {
+        keys.right = false;
+        if (keys.left) lastDir = -1;
+      }
+      if (e.code === 'ArrowUp' || e.code === 'KeyW') {
+        keys.up = false;
+      }
+      if (e.code === 'Space') {
+        e.preventDefault();
+        releaseJump();
+      }
+    });
+
+    canvas.addEventListener('pointerdown', (e) => {
+      if (!running) return;
+      const worldX = e.clientX - worldLeft;
+      const center = player.x + player.w / 2;
+      if (Math.abs(worldX - center) < 40) {
+        touchDir = 0;
+        lastDir = 0;
+      } else {
+        touchDir = worldX < center ? -1 : 1;
+        lastDir = touchDir;
+        player.dir = touchDir;
+      }
+      startCharge();
+    });
+
+    window.addEventListener('pointerup', () => {
+      releaseJump();
+    });
+
+    startBtn.addEventListener('click', resetGame);
+
+    function update() {
+      if (!running) return;
+
+      if (player.charging) {
+        player.charge = Math.min(MAX_CHARGE, player.charge + CHARGE_SPEED);
+        const d = getActiveDir();
+        if (d !== 0) player.dir = d;
+        if (player.onIce) {
+          player.vx *= 0.96;
+        } else {
+          player.vx *= 0.5;
+        }
+      } else if (player.onGround) {
+        const move = getMoveDir();
+        if (player.onIce) {
+          if (move !== 0) {
+            player.dir = move;
+            player.vx = Math.max(-4.2, Math.min(4.2, player.vx + move * 0.25));
+          } else {
+            player.vx *= 0.96;
+          }
+        } else {
+          if (move !== 0) {
+            player.dir = move;
+            player.vx = move * 2.9;
+          } else {
+            player.vx *= 0.7;
+          }
+        }
+      } else if (player.inSand) {
+        const move = getMoveDir();
+        if (move !== 0) {
+          player.dir = move;
+          player.vx = move * 0.9;
+        } else {
+          player.vx *= 0.7;
+        }
+      }
+
+      if (player.inSand) {
+        player.vy = SAND_SINK_SPEED;
+      } else if (!player.onGround) {
+        player.vy = Math.min(20, player.vy + GRAVITY);
+      }
+
+      const prevX = player.x;
+      player.x += player.vx;
+
+      if (player.x < 0) {
+        player.x = 0;
+        player.vx = Math.abs(player.vx) * 0.65;
+        player.dir = 1;
+      }
+      if (player.x + player.w > WORLD_W) {
+        player.x = WORLD_W - player.w;
+        player.vx = -Math.abs(player.vx) * 0.65;
+        player.dir = -1;
+      }
+
+      for (const p of platforms) {
+        if (p.type !== 'wall' && p.h <= 30) continue;
+        const vertOverlap = player.y + player.h > p.y + 4 && player.y < p.y + p.h - 4;
+        if (!vertOverlap) continue;
+
+        if (prevX + player.w <= p.x + 4 && player.x + player.w > p.x) {
+          player.x = p.x - player.w;
+          player.vx = -Math.abs(player.vx) * 0.65;
+          player.dir = -1;
+        } else if (prevX >= p.x + p.w - 4 && player.x < p.x + p.w) {
+          player.x = p.x + p.w;
+          player.vx = Math.abs(player.vx) * 0.65;
+          player.dir = 1;
+        }
+      }
+
+      const prevBottom = player.y + player.h;
+      const wasOnGround = player.onGround;
+      player.y += player.vy;
+      player.onGround = false;
+      player.onIce = false;
+      player.inSand = false;
+
+      for (const p of platforms) {
+        const horizOverlap = player.x + player.w > p.x + 2 && player.x < p.x + p.w - 2;
+        if (!horizOverlap) continue;
+
+        if (p.type === 'sand') {
+          const vertOverlap = player.y + player.h > p.y && player.y < p.y + p.h;
+          if (vertOverlap && player.vy >= 0) {
+            player.inSand = true;
+            player.vy = SAND_SINK_SPEED;
+          }
+          continue;
+        }
+
+        if (player.vy >= 0 && prevBottom <= p.y + 8 && player.y + player.h >= p.y) {
+          player.y = p.y - player.h;
+          player.vy = 0;
+
+          if (!wasOnGround && p.type === 'ice') {
+            player.vx *= 0.85;
+          } else if (!wasOnGround) {
+            player.vx = 0;
+          }
+
+          player.onGround = true;
+          player.onIce = (p.type === 'ice');
+
+          if (p.type === 'goal' && !won) {
+            winGame();
+          }
+          break;
+        }
+
+        if (player.vy < 0 && player.y <= p.y + p.h && prevBottom > p.y + p.h) {
+          player.y = p.y + p.h;
+          player.vy = Math.abs(player.vy) * 0.35;
+        }
+      }
+
+      const currentHeight = Math.max(0, Math.round(Math.abs(player.y + player.h) / 10));
+      heightEl.textContent = currentHeight;
+      if (currentHeight > bestHeight) {
+        bestHeight = currentHeight;
+        localStorage.setItem('ascent_best_height', bestHeight);
+        bestEl.textContent = bestHeight;
+      }
+
+      const targetCamY = player.y - height * 0.56;
+      cameraY += (targetCamY - cameraY) * 0.1;
+    }
+
+    function drawSandPattern(p) {
+      ctx.fillStyle = 'rgba(17, 17, 17, 0.32)';
+      for (let x = p.x + 8; x < p.x + p.w - 6; x += 9) {
+        for (let y = p.y + 6; y < p.y + p.h - 4; y += 8) {
+          const xOff = (Math.floor(y) % 2) * 3;
+          ctx.beginPath();
+          ctx.arc(x + xOff, y, 1.1, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, width, height);
+
+      ctx.strokeStyle = 'rgba(17, 17, 17, 0.14)';
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.moveTo(worldLeft, 0);
+      ctx.lineTo(worldLeft, height);
+      ctx.moveTo(worldLeft + WORLD_W, 0);
+      ctx.lineTo(worldLeft + WORLD_W, height);
+      ctx.stroke();
+
+      ctx.save();
+      ctx.translate(worldLeft, -cameraY);
+
+      for (const p of platforms) {
+        ctx.save();
+        if (p.type === 'wall') {
+          ctx.fillStyle = '#e9e9e9';
+          ctx.strokeStyle = '#111111';
+          ctx.lineWidth = 1.25;
+          ctx.beginPath();
+          ctx.roundRect(p.x, p.y, p.w, p.h, 4);
+          ctx.fill();
+          ctx.stroke();
+        } else if (p.type === 'ice') {
+          ctx.fillStyle = '#f2f2f2';
+          ctx.strokeStyle = '#111111';
+          ctx.lineWidth = 1.3;
+          ctx.setLineDash([5, 3]);
+          ctx.beginPath();
+          ctx.roundRect(p.x, p.y, p.w, p.h, 6);
+          ctx.fill();
+          ctx.stroke();
+          ctx.setLineDash([]);
+        } else if (p.type === 'sand') {
+          ctx.fillStyle = '#e6e1d6';
+          ctx.strokeStyle = '#111111';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.roundRect(p.x, p.y, p.w, p.h, 6);
+          ctx.fill();
+          ctx.stroke();
+          drawSandPattern(p);
+        } else if (p.type === 'goal') {
+          ctx.fillStyle = '#111111';
+          ctx.beginPath();
+          ctx.roundRect(p.x, p.y, p.w, p.h, 6);
+          ctx.fill();
+          ctx.fillStyle = '#111111';
+          ctx.font = '600 11px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('ZIEL', p.x + p.w / 2, p.y - 12);
+        } else {
+          ctx.fillStyle = '#ffffff';
+          ctx.strokeStyle = '#111111';
+          ctx.lineWidth = 1.35;
+          ctx.beginPath();
+          ctx.roundRect(p.x, p.y, p.w, p.h, 6);
+          ctx.fill();
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // Dezente Pfeile an den Drop-Passagen
+      ctx.fillStyle = 'rgba(17, 17, 17, 0.35)';
+      ctx.font = '500 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('↓', 320, -640);
+      ctx.fillText('↓', 435, -2105);
+
+      if (player.charging && (player.onGround || player.inSand)) {
+        const jumpDir = getActiveDir();
+        const sandPenalty = player.inSand ? 0.8 : 1.0;
+        const cx = player.x + player.w / 2;
+        const cy = player.y + player.h / 2;
+        const arcLen = (22 + player.charge * 46) * sandPenalty;
+
+        ctx.beginPath();
+        ctx.setLineDash([3, 4]);
+        ctx.strokeStyle = 'rgba(17, 17, 17, 0.45)';
+        ctx.lineWidth = 1.5;
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(cx + jumpDir * arcLen * 0.75, cy - arcLen);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      const squash = player.charging ? player.charge * 0.35 : 0;
+      const drawW = player.w * (1 + squash * 0.5);
+      const drawH = player.h * (1 - squash);
+      const drawX = player.x - (drawW - player.w) / 2;
+      const drawY = player.y + (player.h - drawH);
+
+      ctx.fillStyle = '#111111';
+      ctx.beginPath();
+      ctx.roundRect(drawX, drawY, drawW, drawH, 7);
+      ctx.fill();
+
+      ctx.fillStyle = '#fafafa';
+      ctx.beginPath();
+      ctx.arc(drawX + drawW / 2 + player.dir * 5, drawY + drawH * 0.38, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+    }
+
+    function loop() {
+      update();
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    window.addEventListener('resize', resize);
+    resize();
+    resetGame();
+    running = false;
+    overlay.classList.remove('hidden');
+    requestAnimationFrame(loop);
+  </script>
+
+</body>
+</html>

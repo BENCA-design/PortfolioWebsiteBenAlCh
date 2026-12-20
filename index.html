@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Portfolio – BENIGNUS ALBER</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    #bubbles-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 0;
+      display: block;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body class="centered-page parallax-body">
+
+  <canvas id="bubbles-canvas" aria-hidden="true"></canvas>
+
+  <main class="hero">
+    <h1 class="brand-name">BENIGNUS ALBER</h1>
+    <p class="subtitle">Designer &amp; Visual Creator</p>
+
+    <nav class="main-buttons">
+      <a href="projekte.html" class="btn btn-primary">
+        <span>Zu den Projekten</span>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+      </a>
+      <a href="about.html" class="btn btn-secondary">
+        <span>Über mich</span>
+      </a>
+    </nav>
+  </main>
+
+  <script>
+    const canvas = document.getElementById('bubbles-canvas');
+    const ctx = canvas.getContext('2d');
+
+    let BUBBLE_COLOR = 'rgba(17, 17, 17, 0.24)';
+
+    function updateBubbleColor() {
+      const hex = getComputedStyle(document.documentElement)
+        .getPropertyValue('--accent')
+        .trim();
+
+      if (/^#[0-9a-fA-F]{6}$/.test(hex)) {
+        const r = parseInt(hex.slice(1, 3), 16);
+        const g = parseInt(hex.slice(3, 5), 16);
+        const b = parseInt(hex.slice(5, 7), 16);
+        BUBBLE_COLOR = `rgba(${r}, ${g}, ${b}, 0.32)`;
+      }
+    }
+
+    let width, height;
+    let particles = [];
+    const TARGET_COUNT = 13;
+    const MAX_COUNT = 28;
+    const CELL_SIZE = 12;
+    const THRESHOLD = 1.45;
+    let cols, rows, grid;
+
+    function resize() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      width = window.innerWidth;
+      height = window.innerHeight;
+      canvas.width = width * dpr;
+      canvas.height = height * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      cols = Math.ceil(width / CELL_SIZE) + 1;
+      rows = Math.ceil(height / CELL_SIZE) + 1;
+      grid = new Float32Array(cols * rows);
+    }
+
+    function getRandomRadius(minDim) {
+      const roll = Math.random();
+      if (roll < 0.45) return minDim * (0.018 + Math.random() * 0.018);
+      if (roll < 0.82) return minDim * (0.042 + Math.random() * 0.025);
+      return minDim * (0.072 + Math.random() * 0.028);
+    }
+
+    function createParticle(x, y, r, vx = null, vy = null) {
+      const speed = 0.08 + Math.random() * 0.1;
+      const angle = Math.random() * Math.PI * 2;
+      return {
+        x,
+        y,
+        vx: vx !== null ? vx : Math.cos(angle) * speed,
+        vy: vy !== null ? vy : Math.sin(angle) * speed,
+        r,
+        baseR: r,
+        targetR: r,
+        phase: Math.random() * Math.PI * 2,
+        wobbleSpeed: 0.0007 + Math.random() * 0.0005,
+        splitCooldown: 450 + Math.random() * 650,
+        fading: false
+      };
+    }
+
+    function initParticles() {
+      particles = [];
+      const minDim = Math.min(width, height);
+      for (let i = 0; i < TARGET_COUNT; i++) {
+        const r = getRandomRadius(minDim);
+        particles.push(createParticle(
+          Math.random() * (width - r * 2) + r,
+          Math.random() * (height - r * 2) + r,
+          r
+        ));
+      }
+    }
+
+    function splitParticle(p) {
+      if (particles.length >= MAX_COUNT) return;
+      const minDim = Math.min(width, height);
+      if (p.baseR < minDim * 0.05) return;
+
+      const angle = Math.random() * Math.PI * 2;
+      const newR1 = p.baseR * 0.68;
+      const newR2 = p.baseR * 0.6;
+      const offset = newR1 * 1.1;
+
+      p.targetR = newR1;
+      p.baseR = newR1;
+      p.vx -= Math.cos(angle) * 0.16;
+      p.vy -= Math.sin(angle) * 0.16;
+      p.splitCooldown = 600 + Math.random() * 600;
+
+      const child = createParticle(
+        p.x + Math.cos(angle) * offset,
+        p.y + Math.sin(angle) * offset,
+        newR2 * 0.55,
+        p.vx + Math.cos(angle) * 0.24,
+        p.vy + Math.sin(angle) * 0.24
+      );
+      child.targetR = newR2;
+      child.baseR = newR2;
+      child.splitCooldown = 550 + Math.random() * 600;
+      particles.push(child);
+    }
+
+    function popBubbleAt(clickX, clickY) {
+      const minDim = Math.min(width, height);
+
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        const dist = Math.hypot(clickX - p.x, clickY - p.y);
+
+        if (dist <= p.r + 16) {
+          if (p.baseR < minDim * 0.022) {
+            p.fading = true;
+            return;
+          }
+
+          particles.splice(i, 1);
+
+          const pieces = 3 + Math.floor(Math.random() * 3);
+          const childR = Math.max(minDim * 0.014, p.baseR * 0.42);
+          const startAngle = Math.random() * Math.PI * 2;
+
+          for (let k = 0; k < pieces; k++) {
+            const angle = startAngle + (Math.PI * 2 * k) / pieces + (Math.random() - 0.5) * 0.4;
+            const speed = 1.6 + Math.random() * 1.4;
+            const child = createParticle(
+              p.x + Math.cos(angle) * (p.r * 0.35),
+              p.y + Math.sin(angle) * (p.r * 0.35),
+              childR * (0.75 + Math.random() * 0.45),
+              Math.cos(angle) * speed,
+              Math.sin(angle) * speed
+            );
+            child.splitCooldown = 700 + Math.random() * 600;
+            particles.push(child);
+          }
+
+          break;
+        }
+      }
+    }
+
+    window.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('a, button, nav')) return;
+      popBubbleAt(e.clientX, e.clientY);
+    });
+
+    function interp(p1, p2, v1, v2) {
+      const t = (THRESHOLD - v1) / (v2 - v1 || 0.0001);
+      return p1 + t * (p2 - p1);
+    }
+
+    function animate(time) {
+      const minDim = Math.min(width, height);
+
+      for (let i = 0; i < particles.length; i++) {
+        for (let j = i + 1; j < particles.length; j++) {
+          const a = particles[i];
+          const b = particles[j];
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const dist = Math.hypot(dx, dy) || 1;
+          const minDist = (a.r + b.r) * 1.15 + 24;
+
+          if (dist < minDist) {
+            const overlap = minDist - dist;
+            const nx = dx / dist;
+            const ny = dy / dist;
+            const push = overlap * 0.0035;
+
+            a.vx -= nx * push;
+            a.vy -= ny * push;
+            b.vx += nx * push;
+            b.vy += ny * push;
+          }
+        }
+      }
+
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+
+        const flowAngle = Math.sin(p.x * 0.0018 + time * 0.00005) * Math.PI
+                        + Math.cos(p.y * 0.0018 + time * 0.00004) * Math.PI;
+        p.vx += Math.cos(flowAngle) * 0.0003;
+        p.vy += Math.sin(flowAngle) * 0.0003;
+
+        p.vx *= 0.96;
+        p.vy *= 0.96;
+
+        const maxSpeed = 3.2;
+        const speed = Math.hypot(p.vx, p.vy);
+        if (speed > maxSpeed) {
+          p.vx = (p.vx / speed) * maxSpeed;
+          p.vy = (p.vy / speed) * maxSpeed;
+        }
+
+        p.x += p.vx;
+        p.y += p.vy;
+
+        const wobble = 1 + Math.sin(time * p.wobbleSpeed + p.phase) * 0.14
+                         + Math.cos(time * p.wobbleSpeed * 0.7 - p.phase) * 0.08;
+        p.r += (p.targetR * wobble - p.r) * 0.05;
+
+        const pad = p.r + 12;
+        if (p.x < pad) { p.x = pad; p.vx = Math.abs(p.vx); }
+        if (p.x > width - pad) { p.x = width - pad; p.vx = -Math.abs(p.vx); }
+        if (p.y < pad) { p.y = pad; p.vy = Math.abs(p.vy); }
+        if (p.y > height - pad) { p.y = height - pad; p.vy = -Math.abs(p.vy); }
+
+        p.splitCooldown -= 1;
+        if (p.splitCooldown <= 0 && !p.fading) {
+          if (particles.length < MAX_COUNT && p.baseR >= minDim * 0.05) {
+            splitParticle(p);
+          } else {
+            p.splitCooldown = 350 + Math.random() * 350;
+          }
+        }
+
+        if (particles.length > TARGET_COUNT && p.targetR < minDim * 0.032 && Math.random() < 0.001) {
+          p.fading = true;
+        }
+        if (p.fading) {
+          p.targetR *= 0.98;
+          if (p.r < 3) {
+            particles.splice(i, 1);
+            continue;
+          }
+        }
+      }
+
+      if (particles.length < TARGET_COUNT) {
+        const r = getRandomRadius(minDim);
+        const p = createParticle(
+          Math.random() * (width - r * 2) + r,
+          Math.random() * (height - r * 2) + r,
+          r * 0.25
+        );
+        p.targetR = r;
+        p.baseR = r;
+        particles.push(p);
+      }
+
+      const r2List = particles.map((p) => p.r * p.r * 1.45);
+      for (let j = 0; j < rows; j++) {
+        const y = j * CELL_SIZE;
+        const rowOffset = j * cols;
+        for (let i = 0; i < cols; i++) {
+          const x = i * CELL_SIZE;
+          let sum = 0;
+          for (let k = 0; k < particles.length; k++) {
+            const p = particles[k];
+            const dx = x - p.x;
+            const dy = y - p.y;
+            sum += r2List[k] / (dx * dx + dy * dy + 0.001);
+          }
+          grid[rowOffset + i] = sum;
+        }
+      }
+
+      ctx.clearRect(0, 0, width, height);
+      ctx.beginPath();
+
+      for (let j = 0; j < rows - 1; j++) {
+        const y0 = j * CELL_SIZE;
+        const y1 = y0 + CELL_SIZE;
+        const row0 = j * cols;
+        const row1 = (j + 1) * cols;
+
+        for (let i = 0; i < cols - 1; i++) {
+          const x0 = i * CELL_SIZE;
+          const x1 = x0 + CELL_SIZE;
+
+          const vTL = grid[row0 + i];
+          const vTR = grid[row0 + i + 1];
+          const vBR = grid[row1 + i + 1];
+          const vBL = grid[row1 + i];
+
+          const bTL = vTL >= THRESHOLD ? 8 : 0;
+          const bTR = vTR >= THRESHOLD ? 4 : 0;
+          const bBR = vBR >= THRESHOLD ? 2 : 0;
+          const bBL = vBL >= THRESHOLD ? 1 : 0;
+          const state = bTL | bTR | bBR | bBL;
+
+          if (state === 0 || state === 15) continue;
+
+          const topX = interp(x0, x1, vTL, vTR);
+          const rightY = interp(y0, y1, vTR, vBR);
+          const bottomX = interp(x0, x1, vBL, vBR);
+          const leftY = interp(y0, y1, vTL, vBL);
+
+          switch (state) {
+            case 1:
+            case 14:
+              ctx.moveTo(x0, leftY); ctx.lineTo(bottomX, y1);
+              break;
+            case 2:
+            case 13:
+              ctx.moveTo(bottomX, y1); ctx.lineTo(x1, rightY);
+              break;
+            case 3:
+            case 12:
+              ctx.moveTo(x0, leftY); ctx.lineTo(x1, rightY);
+              break;
+            case 4:
+            case 11:
+              ctx.moveTo(topX, y0); ctx.lineTo(x1, rightY);
+              break;
+            case 5:
+              ctx.moveTo(x0, leftY); ctx.lineTo(topX, y0);
+              ctx.moveTo(bottomX, y1); ctx.lineTo(x1, rightY);
+              break;
+            case 6:
+            case 9:
+              ctx.moveTo(topX, y0); ctx.lineTo(bottomX, y1);
+              break;
+            case 7:
+            case 8:
+              ctx.moveTo(x0, leftY); ctx.lineTo(topX, y0);
+              break;
+            case 10:
+              ctx.moveTo(x0, leftY); ctx.lineTo(bottomX, y1);
+              ctx.moveTo(topX, y0); ctx.lineTo(x1, rightY);
+              break;
+          }
+        }
+      }
+
+      ctx.strokeStyle = BUBBLE_COLOR;
+      ctx.lineWidth = 1.35;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+
+      requestAnimationFrame(animate);
+    }
+
+    window.addEventListener('resize', resize);
+    window.addEventListener('load', () => {
+      updateBubbleColor();
+      resize();
+      initParticles();
+      requestAnimationFrame(animate);
+    });
+  </script>
+
+</body>
+</html>

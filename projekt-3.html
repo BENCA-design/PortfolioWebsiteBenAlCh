@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SCIFEST München – Fiktives Festival Branding</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <style>
+    .pdf-pages-container {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 1.5rem;
+      margin-bottom: 1.5rem;
+    }
+
+    .pdf-pages-container canvas {
+      width: 100% !important;
+      height: auto !important;
+      display: block;
+      border-radius: 12px;
+      border: 1px solid var(--border, #e0e0e0);
+      background-color: #fff;
+    }
+  </style>
+</head>
+<body>
+
+  <header class="top-nav">
+    <a href="projekte.html" class="nav-link">← Alle Projekte</a>
+    <a href="about.html" class="nav-link">About</a>
+  </header>
+
+  <main class="project-detail">
+    <div class="project-header">
+      <p class="project-meta">Projekt 03 · Fiktives Festival Branding &amp; Event Design · 13.–14. Mai 26</p>
+      <h1 class="project-title">SCIFEST München</h1>
+      <p class="project-desc">
+        Fiktives, ganzheitliches Erscheinungsbild für das SCIFEST in München (13.–14. Mai 2026):
+        Ein Konzeptfestival, das Zukunft zelebriert, statt sie zu fürchten – ohne in bekannte
+        Sci-Fi-Klischees abzudriften. Auf Basis einer bereits etablierten Designsprache entstehen
+        neue, modulare Systeme aus knalligen Icons (Roboter- und Alien-Symbole) und klarer
+        Typografie über Plakate, Banner, Programmhefte, Badges,
+        Social Media sowie Sticker-Sets.
+      </p>
+    </div>
+
+    <!-- Alle PDF-Seiten im normalen Seitenfluss -->
+    <div id="pdf-viewer" class="pdf-pages-container"></div>
+
+    <div class="pdf-fallback" style="margin-bottom: 2rem;">
+      <a href="portfolio_Benignus_Alber%20(dragged).pdf" download="SCIFEST-Muenchen-Portfolio.pdf" class="btn btn-secondary">PDF herunterladen</a>
+    </div>
+
+    <div class="video-wrapper">
+      <video autoplay muted loop playsinline controls preload="metadata">
+        <source src="Benignus_Alber_festivaldesign_animirte_poster_scifest.mov" type="video/quicktime">
+        Dein Browser unterstützt dieses Video-Format nicht.
+      </video>
+    </div>
+
+    <div class="pdf-fallback" style="margin-bottom: 2.5rem;">
+      <a href="Benignus_Alber_festivaldesign_animirte_poster_scifest.mov" download="SCIFEST-Muenchen-Video.mov" class="btn btn-secondary">Video herunterladen</a>
+    </div>
+
+    <nav class="next-project-nav">
+      <a href="projekt-2.html" class="btn btn-secondary">← Vorheriges</a>
+      <a href="projekt-4.html" class="btn btn-primary">Nächstes Projekt →</a>
+    </nav>
+  </main>
+
+  <script>
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+    const url = 'portfolio_Benignus_Alber%20(dragged).pdf';
+    const container = document.getElementById('pdf-viewer');
+
+    (async function renderPdf() {
+      try {
+        const pdf = await pdfjsLib.getDocument(url).promise;
+        const targetWidth = container.clientWidth || 1000;
+        const dpr = Math.max(window.devicePixelRatio || 1, 2);
+
+        for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+          const page = await pdf.getPage(pageNum);
+          const baseViewport = page.getViewport({ scale: 1 });
+          const scale = (targetWidth / baseViewport.width) * dpr;
+          const viewport = page.getViewport({ scale });
+
+          const canvas = document.createElement('canvas');
+          const context = canvas.getContext('2d');
+          canvas.width = Math.floor(viewport.width);
+          canvas.height = Math.floor(viewport.height);
+
+          container.appendChild(canvas);
+
+          await page.render({
+            canvasContext: context,
+            viewport
+          }).promise;
+        }
+      } catch {
+        container.innerHTML = `<div class="pdf-container"><iframe src="${url}" title="SCIFEST München Portfolio PDF" style="width:100%;height:80vh;border:none;"></iframe></div>`;
+      }
+    })();
+  </script>
+
+</body>
+</html>

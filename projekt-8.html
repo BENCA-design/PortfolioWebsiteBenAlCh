@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Cover- &amp; Plakatdesign – Projekt 08</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    .poster-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 1.5rem;
+      margin-bottom: 2.5rem;
+    }
+
+    .poster-item {
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+    }
+
+    .poster-item .pdf-container {
+      height: 55vh;
+      margin-bottom: 0;
+    }
+
+    @media (max-width: 850px) {
+      .poster-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .poster-item .pdf-container {
+        height: 60vh;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <header class="top-nav">
+    <a href="projekte.html" class="nav-link">← Alle Projekte</a>
+    <a href="about.html" class="nav-link">About</a>
+  </header>
+
+  <main class="project-detail">
+    <div class="project-header">
+      <p class="project-meta">Projekt 08 · Editorial, Cover- &amp; Plakatdesign</p>
+      <h1 class="project-title">Cover- &amp; Plakatdesign</h1>
+      <p class="project-description">
+
+      </p>
+      <p class="project-disclaimer" style="margin-top: 1rem; padding: 0.75rem 1rem; border-left: 3px solid currentColor; opacity: 0.75; font-size: 0.9rem;">
+        <strong>Hinweis:</strong> Beim ersten CD-Cover (dem Schwarz-Weiß-Cover <em>Everything Black</em>) wurden KI-generierte Bilder verwendet.
+      </p>
+    </div>
+
+    <!-- CD-Cover PDF -->
+    <div class="pdf-container">
+      <iframe src="cd%20cover.pdf" title="CD Cover Design PDF"></iframe>
+    </div>
+
+    <div class="pdf-fallback" style="margin-bottom: 3rem;">
+      <a href="cd%20cover.pdf" download="CD-Cover-Design.pdf" class="btn btn-secondary">CD-Cover PDF herunterladen</a>
+    </div>
+
+    <!-- Plakatserie nebeneinander -->
+    <h2 class="section-title">Plakatserie – Ebenen des Seins</h2>
+    <div class="poster-grid">
+      <div class="poster-item">
+        <div class="pdf-container">
+          <iframe src="Plakat%20GG%201.pdf" title="Plakat GG 1"></iframe>
+        </div>
+        <a href="Plakat%20GG%201.pdf" download class="btn btn-secondary" style="width: 100%; font-size: 0.9rem; padding: 0.65rem 1rem;">Plakat 1 herunterladen</a>
+      </div>
+
+      <div class="poster-item">
+        <div class="pdf-container">
+          <iframe src="Plakat%202.pdf" title="Plakat 2"></iframe>
+        </div>
+        <a href="Plakat%202.pdf" download class="btn btn-secondary" style="width: 100%; font-size: 0.9rem; padding: 0.65rem 1rem;">Plakat 2 herunterladen</a>
+      </div>
+
+      <div class="poster-item">
+        <div class="pdf-container">
+          <iframe src="Plakat%20GG%203.pdf" title="Plakat GG 3"></iframe>
+        </div>
+        <a href="Plakat%20GG%203.pdf" download class="btn btn-secondary" style="width: 100%; font-size: 0.9rem; padding: 0.65rem 1rem;">Plakat 3 herunterladen</a>
+      </div>
+    </div>
+
+    <nav class="next-project-nav">
+      <a href="projekt-7.html" class="btn btn-secondary">← Vorheriges</a>
+      <a href="projekt-9.html" class="btn btn-primary">Nächstes Projekt →</a>
+    </nav>
+  </main>
+
+</body>
+</html>

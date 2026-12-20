@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sakazza – Pizzeria Branding</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <style>
+    .pdf-pages-container {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 1.5rem;
+      margin-bottom: 1.5rem;
+    }
+
+    .pdf-pages-container canvas {
+      width: 100% !important;
+      height: auto !important;
+      display: block;
+      border-radius: 12px;
+      border: 1px solid var(--border, #e0e0e0);
+      background-color: #fff;
+    }
+  </style>
+</head>
+<body>
+
+  <header class="top-nav">
+    <a href="projekte.html" class="nav-link">← Alle Projekte</a>
+    <a href="about.html" class="nav-link">About</a>
+  </header>
+
+  <main class="project-detail">
+    <div class="project-header">
+      <p class="project-meta">Projekt 02 · Branding &amp; Corporate Design</p>
+      <h1 class="project-title">Sakazza – Pizzeria Branding</h1>
+      <p class="project-description">
+        Branding-Konzept für die (fiktive) Pizzeria Sakazza („Verfisht gute Pizza“ / „Fishverliebt in Pizza“). 
+        Sakazza ist kein Kompromiss zwischen zwei Küchen, sondern ein eigenständiger Mittelweg: 
+        neapolitanische Teigkultur trifft auf präzise Fisch- und Sushi-Handwerkskunst. 
+        Statt bloßem Belag-Tausch entsteht ein eigenes Format – etwa knusprige Pizza-Böden 
+        als Träger für rohen Fisch, Umami-Glasuren, Yuzu-Zeste, eingelegten Ingwer oder Nori-Akzente.
+      </p>
+    </div>
+
+
+    <div id="pdf-viewer" class="pdf-pages-container"></div>
+
+    <div class="pdf-fallback" style="margin-bottom: 2rem;">
+      <a href="Benignus_Alber%20.pdf" download="Sakazza-Pizzeria-Branding.pdf" class="btn btn-secondary">PDF herunterladen</a>
+    </div>
+
+    <div class="video-wrapper">
+      <video controls>
+        <source src="projekt-2.mp4" type="video/mp4">
+        Dein Browser unterstützt dieses Video-Format nicht.
+      </video>
+    </div>
+
+    <div class="pdf-fallback" style="margin-bottom: 2.5rem;">
+      <a href="projekt-2.mp4" download class="btn btn-secondary">Video herunterladen</a>
+    </div>
+
+    <nav class="next-project-nav">
+      <a href="projekt-1.html" class="btn btn-secondary">← Vorheriges</a>
+      <a href="projekt-3.html" class="btn btn-primary">Nächstes Projekt →</a>
+    </nav>
+  </main>
+
+  <script>
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+    const url = 'Benignus_Alber%20.pdf';
+    const container = document.getElementById('pdf-viewer');
+
+    pdfjsLib.getDocument(url).promise.then(pdf => {
+      const targetWidth = container.clientWidth || 1000;
+      const dpr = Math.max(window.devicePixelRatio || 1, 2);
+
+      for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+        pdf.getPage(pageNum).then(page => {
+          const baseViewport = page.getViewport({ scale: 1 });
+          const scale = (targetWidth / baseViewport.width) * dpr;
+          const viewport = page.getViewport({ scale });
+
+          const canvas = document.createElement('canvas');
+          const context = canvas.getContext('2d');
+          canvas.width = Math.floor(viewport.width);
+          canvas.height = Math.floor(viewport.height);
+
+          container.appendChild(canvas);
+
+          page.render({
+            canvasContext: context,
+            viewport: viewport
+          });
+        });
+      }
+    }).catch(() => {
+      container.innerHTML = `<div class="pdf-container"><iframe src="${url}" style="width:100%;height:80vh;border:none;"></iframe></div>`;
+    });
+  </script>
+
+</body>
+</html>

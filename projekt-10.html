@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Float – Bike Branding – Projekt 10</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <style>
+    .pdf-pages-container {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 1.5rem;
+      margin-bottom: 1.5rem;
+    }
+
+    .pdf-pages-container canvas {
+      width: 100%;
+      height: auto;
+      display: block;
+      border-radius: 12px;
+      border: 1px solid var(--border, #e0e0e0);
+      background-color: #fff;
+    }
+  </style>
+</head>
+<body>
+
+  <header class="top-nav">
+    <a href="projekte.html" class="nav-link">← Alle Projekte</a>
+    <a href="about.html" class="nav-link">About</a>
+  </header>
+
+  <main class="project-detail">
+    <div class="project-header">
+      <p class="project-meta">Projekt 10 · Branding / Corporate Design</p>
+      <h1 class="project-title">Float – Bike Branding</h1>
+      <p class="project-description">
+        Branding-Konzept für die Fahrradmarke „Float Company“ unter dem Leitmotiv 
+        „A Ride like Air – Bikes designed with your flow in mind“. Inspiriert von 
+        House-Musik.
+      </p>
+    </div>
+
+    <div id="pdf-viewer" class="pdf-pages-container"></div>
+    <div class="pdf-fallback" style="margin-bottom: 2.5rem;">
+      <a href="bike branding.pdf" download="Float-Bike-Branding.pdf" class="btn btn-secondary">PDF herunterladen</a>
+    </div>
+
+    <nav class="next-project-nav">
+      <a href="projekt-9.html" class="btn btn-secondary">← Vorheriges</a>
+      <a href="projekt-11.html" class="btn btn-primary">Nächstes Projekt →</a>
+    </nav>
+  </main>
+
+  <script>
+    pdfjsLib.GlobalWorkerOptions.workerSrc =
+      'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+    const CDN_BASE = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+
+    async function renderPdfPages(url, containerId, fallbackDownloadHref) {
+      const container = document.getElementById(containerId);
+      if (!container) return;
+
+      try {
+        const pdf = await pdfjsLib.getDocument({
+          url,
+          cMapUrl: `${CDN_BASE}cmaps/`,
+          cMapPacked: true,
+          standardFontDataUrl: `${CDN_BASE}standard_fonts/`
+        }).promise;
+
+        let lastWidth = 0;
+        let renderTimer = null;
+        let activeRenderId = 0;
+
+        const renderAll = async () => {
+          const renderId = ++activeRenderId;
+          const targetWidth = Math.max(320, Math.round(container.clientWidth || 1000));
+          if (Math.abs(targetWidth - lastWidth) < 16 && container.children.length === pdf.numPages) {
+            return;
+          }
+          lastWidth = targetWidth;
+
+          const dpr = Math.min(window.devicePixelRatio || 1, 3);
+          const canvases = [];
+
+          for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+            if (renderId !== activeRenderId) return;
+
+            const page = await pdf.getPage(pageNum);
+            const baseViewport = page.getViewport({ scale: 1 });
+            const scale = (targetWidth / baseViewport.width) * dpr;
+            const viewport = page.getViewport({ scale });
+
+            const canvas = document.createElement('canvas');
+            const ctx = canvas.getContext('2d');
+            canvas.width = Math.round(viewport.width);
+            canvas.height = Math.round(viewport.height);
+
+            await page.render({
+              canvasContext: ctx,
+              viewport,
+              annotationMode: pdfjsLib.AnnotationMode.ENABLE
+            }).promise;
+
+            page.cleanup();
+            canvases.push(canvas);
+          }
+
+          if (renderId !== activeRenderId) return;
+          container.replaceChildren(...canvases);
+        };
+
+        await renderAll();
+
+        if ('ResizeObserver' in window) {
+          const observer = new ResizeObserver(() => {
+            clearTimeout(renderTimer);
+            renderTimer = setTimeout(renderAll, 180);
+          });
+          observer.observe(container);
+        }
+      } catch {
+        container.innerHTML =
+          `<div class="pdf-fallback"><a href="${fallbackDownloadHref}" download="Float-Bike-Branding.pdf" class="btn btn-secondary">PDF herunterladen</a></div>`;
+      }
+    }
+
+    renderPdfPages('bike branding.pdf', 'pdf-viewer', 'bike branding.pdf');
+  </script>
+
+</body>
+</html>
