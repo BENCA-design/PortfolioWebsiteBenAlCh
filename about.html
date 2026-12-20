@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>About – BENIGNUS ALBER</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <style>
+    .pdf-pages-container {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 1.5rem;
+      margin-bottom: 2rem;
+    }
+
+    .pdf-pages-container canvas {
+      width: 100%;
+      height: auto;
+      display: block;
+      border-radius: 12px;
+      border: 1px solid var(--border, #e0e0e0);
+      background-color: #fff;
+    }
+  </style>
+</head>
+<body>
+
+  <header class="top-nav">
+    <a href="index.html" class="nav-link">← Zurück</a>
+    <a href="projekte.html" class="nav-link">Projekte</a>
+  </header>
+
+  <main class="about-layout">
+    <h1 class="section-title">Über mich</h1>
+    <p class="about-text">
+      Hier kannst kurze bisschen über mich.
+    </p>
+
+    <div id="pdf-viewer" class="pdf-pages-container"></div>
+  </main>
+
+  <script>
+    pdfjsLib.GlobalWorkerOptions.workerSrc =
+      'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+    const CDN_BASE = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+    const MAX_CANVAS_SIDE = 5400;
+
+    async function renderPdfPages(url, containerId) {
+      const container = document.getElementById(containerId);
+      if (!container) return;
+
+      try {
+        const pdf = await pdfjsLib.getDocument({
+          url,
+          cMapUrl: `${CDN_BASE}cmaps/`,
+          cMapPacked: true,
+          standardFontDataUrl: `${CDN_BASE}standard_fonts/`,
+          enableXfa: true
+        }).promise;
+
+        let lastWidth = 0;
+        let renderTimer = null;
+        let activeRenderId = 0;
+
+        const renderAll = async () => {
+          const renderId = ++activeRenderId;
+          const targetWidth = Math.max(320, Math.round(container.clientWidth || 1000));
+          if (Math.abs(targetWidth - lastWidth) < 16 && container.children.length === pdf.numPages) {
+            return;
+          }
+          lastWidth = targetWidth;
+
+          const dpr = Math.min(window.devicePixelRatio || 1, 3);
+          const canvases = [];
+
+          for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+            if (renderId !== activeRenderId) return;
+
+            const page = await pdf.getPage(pageNum);
+            const baseViewport = page.getViewport({ scale: 1 });
+
+            const desiredScale = (targetWidth / baseViewport.width) * dpr;
+            const maxScale = Math.min(
+              MAX_CANVAS_SIDE / baseViewport.width,
+              MAX_CANVAS_SIDE / baseViewport.height
+            );
+            const scale = Math.min(desiredScale, maxScale);
+            const viewport = page.getViewport({ scale });
+
+            const canvas = document.createElement('canvas');
+            const ctx = canvas.getContext('2d', { alpha: false });
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = 'high';
+
+            canvas.width = Math.round(viewport.width);
+            canvas.height = Math.round(viewport.height);
+
+            await page.render({
+              canvasContext: ctx,
+              viewport,
+              annotationMode: pdfjsLib.AnnotationMode.ENABLE
+            }).promise;
+
+            page.cleanup();
+            canvases.push(canvas);
+          }
+
+          if (renderId !== activeRenderId) return;
+          container.replaceChildren(...canvases);
+        };
+
+        await renderAll();
+
+        if ('ResizeObserver' in window) {
+          const observer = new ResizeObserver(() => {
+            clearTimeout(renderTimer);
+            renderTimer = setTimeout(renderAll, 180);
+          });
+          observer.observe(container);
+        }
+      } catch {
+        container.innerHTML = '';
+      }
+    }
+
+    renderPdfPages('dein-dokument.pdf', 'pdf-viewer');
+  </script>
+
+</body>
+</html>
