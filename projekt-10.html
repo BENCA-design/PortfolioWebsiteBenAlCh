@@ -7,21 +7,62 @@
   <link rel="stylesheet" href="style.css">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <style>
+    .pdf-scroll-shell {
+      width: 100%;
+      max-height: 78vh;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      padding: 1.25rem;
+      margin-bottom: 1.5rem;
+      border-radius: 16px;
+      border: 1px solid var(--border, #e0e0e0);
+      background-color: var(--bg, #f4f4f4);
+      scrollbar-gutter: stable;
+    }
+
     .pdf-pages-container {
       width: 100%;
       display: flex;
       flex-direction: column;
       gap: 1.5rem;
-      margin-bottom: 1.5rem;
     }
 
-    .pdf-pages-container canvas {
+    .pdf-page-slot {
       width: 100%;
-      height: auto;
-      display: block;
+      position: relative;
       border-radius: 12px;
       border: 1px solid var(--border, #e0e0e0);
       background-color: #fff;
+      overflow: hidden;
+    }
+
+    .pdf-page-slot::before {
+      content: "Seite wird geladen …";
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      font-size: 0.9rem;
+      color: #666;
+      pointer-events: none;
+    }
+
+    .pdf-page-slot.is-rendered::before {
+      content: none;
+    }
+
+    .pdf-page-slot canvas {
+      position: relative;
+      z-index: 1;
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+
+    .pdf-status {
+      font-size: 0.85rem;
+      color: #666;
+      margin-bottom: 0.75rem;
     }
   </style>
 </head>
@@ -43,7 +84,11 @@
       </p>
     </div>
 
-    <div id="pdf-viewer" class="pdf-pages-container"></div>
+    <div id="pdf-status" class="pdf-status" aria-live="polite"></div>
+    <div id="pdf-scroll-shell" class="pdf-scroll-shell">
+      <div id="pdf-viewer" class="pdf-pages-container"></div>
+    </div>
+
     <div class="pdf-fallback" style="margin-bottom: 2.5rem;">
       <a href="bike branding.pdf" download="Float-Bike-Branding.pdf" class="btn btn-secondary">PDF herunterladen</a>
     </div>
@@ -60,76 +105,147 @@
 
     const CDN_BASE = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
 
-    async function renderPdfPages(url, containerId, fallbackDownloadHref) {
+    async function renderPdfPages(url, shellId, containerId, statusId, fallbackDownloadHref) {
+      const shell = document.getElementById(shellId);
       const container = document.getElementById(containerId);
-      if (!container) return;
+      const statusEl = document.getElementById(statusId);
+      if (!shell || !container) return;
 
       try {
-        const pdf = await pdfjsLib.getDocument({
+        const loadingTask = pdfjsLib.getDocument({
           url,
           cMapUrl: `${CDN_BASE}cmaps/`,
           cMapPacked: true,
-          standardFontDataUrl: `${CDN_BASE}standard_fonts/`
-        }).promise;
+          standardFontDataUrl: `${CDN_BASE}standard_fonts/`,
+          disableAutoFetch: true,
+          disableStream: false
+        });
 
-        let lastWidth = 0;
-        let renderTimer = null;
-        let activeRenderId = 0;
+        const pdf = await loadingTask.promise;
+        const pageRatios = new Array(pdf.numPages).fill(1.414);
+        const renderedWidths = new Map();
+        const renderTasks = new Map();
+        const slots = [];
 
-        const renderAll = async () => {
-          const renderId = ++activeRenderId;
-          const targetWidth = Math.max(320, Math.round(container.clientWidth || 1000));
-          if (Math.abs(targetWidth - lastWidth) < 16 && container.children.length === pdf.numPages) {
+        if (statusEl) {
+          statusEl.textContent = `0 / ${pdf.numPages} Seiten geladen`;
+        }
+
+        const updateStatus = () => {
+          if (!statusEl) return;
+          statusEl.textContent = `${renderedWidths.size} / ${pdf.numPages} Seiten geladen`;
+        };
+
+        for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+          const page = await pdf.getPage(pageNum);
+          const baseViewport = page.getViewport({ scale: 1 });
+          pageRatios[pageNum - 1] = baseViewport.height / baseViewport.width;
+          page.cleanup();
+
+          const slot = document.createElement('div');
+          slot.className = 'pdf-page-slot';
+          slot.dataset.pageNum = String(pageNum);
+          slot.style.aspectRatio = `${baseViewport.width} / ${baseViewport.height}`;
+
+          const canvas = document.createElement('canvas');
+          slot.appendChild(canvas);
+          container.appendChild(slot);
+          slots.push(slot);
+        }
+
+        const renderPage = async (slot, force = false) => {
+          const pageNum = Number(slot.dataset.pageNum);
+          const targetWidth = Math.max(280, Math.round(container.clientWidth || 900));
+          const prevWidth = renderedWidths.get(pageNum) || 0;
+
+          if (!force && Math.abs(targetWidth - prevWidth) < 24 && slot.classList.contains('is-rendered')) {
             return;
           }
-          lastWidth = targetWidth;
 
-          const dpr = Math.min(window.devicePixelRatio || 1, 3);
-          const canvases = [];
+          if (renderTasks.has(pageNum)) {
+            await renderTasks.get(pageNum).catch(() => {});
+          }
 
-          for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
-            if (renderId !== activeRenderId) return;
-
+          const taskPromise = (async () => {
             const page = await pdf.getPage(pageNum);
             const baseViewport = page.getViewport({ scale: 1 });
+            const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
             const scale = (targetWidth / baseViewport.width) * dpr;
             const viewport = page.getViewport({ scale });
 
-            const canvas = document.createElement('canvas');
+            const canvas = slot.querySelector('canvas');
             const ctx = canvas.getContext('2d');
             canvas.width = Math.round(viewport.width);
             canvas.height = Math.round(viewport.height);
 
-            await page.render({
+            const renderTask = page.render({
               canvasContext: ctx,
               viewport,
               annotationMode: pdfjsLib.AnnotationMode.ENABLE
-            }).promise;
+            });
 
+            await renderTask.promise;
             page.cleanup();
-            canvases.push(canvas);
-          }
 
-          if (renderId !== activeRenderId) return;
-          container.replaceChildren(...canvases);
+            slot.classList.add('is-rendered');
+            renderedWidths.set(pageNum, targetWidth);
+            updateStatus();
+          })();
+
+          renderTasks.set(pageNum, taskPromise);
+          try {
+            await taskPromise;
+          } finally {
+            if (renderTasks.get(pageNum) === taskPromise) {
+              renderTasks.delete(pageNum);
+            }
+          }
         };
 
-        await renderAll();
+        const observer = new IntersectionObserver(
+          (entries) => {
+            for (const entry of entries) {
+              if (entry.isIntersecting) {
+                renderPage(entry.target);
+              }
+            }
+          },
+          {
+            root: shell,
+            rootMargin: '450px 0px',
+            threshold: 0.01
+          }
+        );
 
+        slots.forEach((slot) => observer.observe(slot));
+
+        // Erste Seiten sofort rendern, Rest beim Scrollen im Container
+        for (const slot of slots.slice(0, 2)) {
+          await renderPage(slot);
+        }
+
+        let resizeTimer = null;
         if ('ResizeObserver' in window) {
-          const observer = new ResizeObserver(() => {
-            clearTimeout(renderTimer);
-            renderTimer = setTimeout(renderAll, 180);
+          const resizeObserver = new ResizeObserver(() => {
+            clearTimeout(resizeTimer);
+            resizeTimer = setTimeout(() => {
+              const visibleSlots = slots.filter((slot) => {
+                const sRect = shell.getBoundingClientRect();
+                const eRect = slot.getBoundingClientRect();
+                return eRect.bottom >= sRect.top - 450 && eRect.top <= sRect.bottom + 450;
+              });
+              visibleSlots.forEach((slot) => renderPage(slot, true));
+            }, 220);
           });
-          observer.observe(container);
+          resizeObserver.observe(container);
         }
       } catch {
-        container.innerHTML =
-          `<div class="pdf-fallback"><a href="${fallbackDownloadHref}" download="Float-Bike-Branding.pdf" class="btn btn-secondary">PDF herunterladen</a></div>`;
+        shell.outerHTML =
+          `<div id="${containerId}" class="pdf-fallback"><a href="${fallbackDownloadHref}" download="Float-Bike-Branding.pdf" class="btn btn-secondary">PDF herunterladen</a></div>`;
       }
     }
 
-    renderPdfPages('bike branding.pdf', 'pdf-viewer', 'bike branding.pdf');
+    renderPdfPages('bike branding.pdf', 'pdf-scroll-shell', 'pdf-viewer', 'pdf-status', 'bike branding.pdf');
   </script>
 
 </body>
